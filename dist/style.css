@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #162844;
+  background: #eef3f9;
+  --accent: #2152b8;
+  --line: #ccd8e8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0 clamp(12px, 4vw, 44px); }
+main { max-width: 920px; margin: auto; }
+header, .board-header, .brand, .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+header { padding: clamp(14px, 4vw, 36px) 0; }
+h1 { margin: 0; letter-spacing: -.06em; font-size: clamp(2rem, 6vw, 3rem); }
+.logo { background: #183e94; color: white; border-radius: 12px; display: grid; place-items: center; width: 42px; height: 42px; font-size: 27px; }
+.game { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: clamp(16px, 4vw, 40px); align-items: start; }
+.board-header { margin-bottom: 10px; font-size: .875rem; white-space: nowrap; }
+.board-header label, .timer { display: flex; align-items: center; gap: 8px; }
+.timer span { color: #4b617d; }
+time { font-variant-numeric: tabular-nums; font-weight: 750; }
+button, select { font: inherit; color: inherit; border: 1px solid var(--line); background: #fff; border-radius: 10px; font-weight: 650; }
+button { cursor: pointer; touch-action: manipulation; min-height: 44px; padding: 0 14px; }
+select { min-height: 38px; padding: 0 28px 0 9px; appearance: none; background-image: linear-gradient(45deg, transparent 50%, #315787 50%), linear-gradient(135deg, #315787 50%, transparent 50%); background-position: right 13px center, right 8px center; background-size: 5px 5px; background-repeat: no-repeat; }
+:focus-visible { outline: 3px solid #2765df; outline-offset: 2px; z-index: 1; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { color: #fff; background: #183e94; border-color: transparent; }
+#board { border: 2px solid #263e63; border-radius: 9px; overflow: hidden; background: white; user-select: none; }
+.row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); }
+.cell { aspect-ratio: 1; min-height: 0; display: grid; place-items: center; padding: 0; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; font-size: clamp(1rem, 4.4vw, 2rem); font-weight: 570; color: var(--accent); position: relative; }
+.cell:nth-child(3n):not(:last-child) { border-right: 2px solid #263e63; }
+.row:nth-child(3n):not(:last-child) .cell { border-bottom: 2px solid #263e63; }
+.cell:last-child { border-right: 0; }
+.row:last-child .cell { border-bottom: 0; }
+.cell.given { color: #162844; background: #f4f7fb; font-weight: 760; }
+.cell.peer { background: #ecf3ff; }
+.cell.match { background: #d0e1ff; }
+.cell.selected { background: #b7d0fd; box-shadow: inset 0 0 0 2px #3166c7; }
+.cell.conflict { background: #ffe0e5; color: #9b1737; }
+.cell:focus-visible { outline-offset: -3px; }
+.notes { position: absolute; inset: 1px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); font-size: .45em; line-height: 1; align-items: center; color: #335788; }
+#status { margin: 8px 0; color: #9b1737; font-weight: 650; font-size: .875rem; }
+#status:empty { display: none; }
+#status.solved { color: #14613f; }
+.controls { background: #fff; border: 1px solid #dae4f1; border-radius: 16px; padding: 20px; }
+h2 { margin: 0 0 5px; font-size: 1.25rem; }
+p { margin: 0 0 15px; color: #4b617d; line-height: 1.5; }
+.modes, #numbers { display: grid; gap: 6px; margin-bottom: 10px; }
+.modes { grid-template-columns: repeat(2, 1fr); }
+.modes button[aria-pressed="true"] { background: #dbe8ff; border-color: #7c9edc; color: #173f90; }
+#numbers { grid-template-columns: repeat(3, 1fr); }
+#numbers button { padding: 0; font-size: 1.25rem; color: #2152a3; background: #f3f7ff; }
+.actions > button { flex: 1; padding: 0 4px; }
+#mode-help { margin: 10px 0; font-size: .875rem; }
+details { font-size: .875rem; border-top: 1px solid var(--line); padding-top: 10px; }
+summary { cursor: pointer; font-weight: 650; }
+details p { margin: 8px 0 0; }
+@media (max-width: 700px) {
+  main { max-width: 520px; }
+  .game { grid-template-columns: 1fr; gap: 10px; padding-bottom: 20px; }
+  .controls { display: flex; flex-direction: column; padding: 10px; }
+  .controls h2, .controls > p:not(#mode-help) { display: none; }
+  #numbers { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; }
+  #numbers button { min-width: 0; }
+}

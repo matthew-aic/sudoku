@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f8f7f4" />
+  <title>Sudoku — Logic-Graded Puzzles</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-group">
+        <h1 class="app-title">Sudoku</h1>
+        <button id="difficultyBadgeBtn" class="difficulty-pill" type="button" title="Select difficulty">
+          <span id="difficultyLabel">Medium</span>
+        </button>
+        <button id="infoBtn" class="icon-btn" type="button" aria-label="Puzzle grading methodology" title="How difficulty works">
+          ?
+        </button>
+      </div>
+
+      <div class="header-actions">
+        <div class="timer-group" aria-label="Elapsed time">
+          <span id="timerDisplay" class="timer-value">00:00</span>
+          <button id="pauseBtn" class="icon-btn" type="button" aria-label="Pause timer" title="Pause / Resume">
+            <span id="pauseIcon">❚❚</span>
+          </button>
+        </div>
+        <button id="newPuzzleBtn" class="primary-btn" type="button">New Puzzle</button>
+      </div>
+    </header>
+
+    <div id="statusBanner" class="status-banner hidden" role="status" aria-live="polite">
+      <span id="statusBannerText"></span>
+      <button id="statusBannerClose" class="banner-close" type="button" aria-label="Dismiss message">×</button>
+    </div>
+
+    <main class="board-stage">
+      <div class="board-wrapper">
+        <div id="sudokuBoard" class="sudoku-board" role="grid" aria-label="Sudoku 9 by 9 grid"></div>
+        <div id="pauseOverlay" class="pause-overlay hidden">
+          <div class="pause-card">
+            <p class="pause-title">Game Paused</p>
+            <button id="resumeBtn" class="primary-btn" type="button">Resume</button>
+          </div>
+        </div>
+        <div id="loadingOverlay" class="pause-overlay hidden">
+          <div class="pause-card">
+            <div class="spinner" aria-hidden="true"></div>
+            <p class="pause-title" id="loadingText">Generating puzzle…</p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <section class="controls-dock" aria-label="Puzzle controls">
+      <div class="toolbar-row">
+        <div class="mode-switch" role="group" aria-label="Entry mode">
+          <button id="normalModeBtn" class="mode-btn active" type="button" aria-pressed="true">
+            Normal
+          </button>
+          <button id="candidateModeBtn" class="mode-btn" type="button" aria-pressed="false">
+            <span class="pencil-dot" aria-hidden="true">✎</span> Candidate
+          </button>
+        </div>
+
+        <div class="utility-btns">
+          <button id="undoBtn" class="tool-btn" type="button" disabled title="Undo last move (Z)">
+            ↶ Undo
+          </button>
+          <button id="resetBtn" class="tool-btn danger-subtle" type="button" title="Reset puzzle to initial state">
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <div id="numberPad" class="number-pad" role="group" aria-label="Number pad">
+        <!-- 1..9 + Erase rendered cleanly in CSS 5x2 grid for huge mobile touch targets -->
+      </div>
+    </section>
+  </div>
+
+  <!-- New Puzzle / Difficulty Modal -->
+  <div id="newGameModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="newGameTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="newGameTitle">Start New Puzzle</h2>
+        <button class="modal-close" data-close-modal="newGameModal" type="button" aria-label="Close">×</button>
+      </div>
+      <p class="modal-subtitle">Every puzzle has a unique solution and is graded by a human-technique logic solver.</p>
+      <div class="difficulty-list">
+        <button class="diff-option" data-difficulty="easy" type="button">
+          <div class="diff-option-top">
+            <span class="diff-name">Easy</span>
+            <span class="diff-tag tier-1">Tier 1</span>
+          </div>
+          <span class="diff-desc">Solvable with Naked &amp; Hidden Singles.</span>
+        </button>
+        <button class="diff-option" data-difficulty="medium" type="button">
+          <div class="diff-option-top">
+            <span class="diff-name">Medium</span>
+            <span class="diff-tag tier-2">Tier 2</span>
+          </div>
+          <span class="diff-desc">Requires Locked Candidates, Pairs &amp; Triples.</span>
+        </button>
+        <button class="diff-option" data-difficulty="hard" type="button">
+          <div class="diff-option-top">
+            <span class="diff-name">Hard</span>
+            <span class="diff-tag tier-3">Tier 3</span>
+          </div>
+          <span class="diff-desc">Requires Quads, X-Wing, XY-Wing, or Swordfish.</span>
+        </button>
+        <button class="diff-option" data-difficulty="diabolical" type="button">
+          <div class="diff-option-top">
+            <span class="diff-name">Diabolical</span>
+            <span class="diff-tag tier-4">Tier 4–5</span>
+          </div>
+          <span class="diff-desc">Defeats all Tier 1–3 logic; demands chains, coloring, or deep forcing.</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Modal -->
+  <div id="resetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="resetTitle">
+    <div class="modal-card compact">
+      <h2 id="resetTitle">Reset Puzzle?</h2>
+      <p class="modal-subtitle">This clears all your entered numbers, candidates, and undo history back to the starting clues.</p>
+      <div class="modal-actions">
+        <button class="secondary-btn" data-close-modal="resetModal" type="button">Cancel</button>
+        <button id="confirmResetBtn" class="danger-btn" type="button">Reset Puzzle</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Completion Modal -->
+  <div id="winModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+    <div class="modal-card compact">
+      <div class="win-badge" aria-hidden="true">✓</div>
+      <h2 id="winTitle">Puzzle Solved!</h2>
+      <p id="winSummary" class="modal-subtitle"></p>
+      <div class="win-stats">
+        <div class="stat-box">
+          <span class="stat-label">Difficulty</span>
+          <span id="winDiff" class="stat-val">—</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Time</span>
+          <span id="winTime" class="stat-val">—</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Moves</span>
+          <span id="winMoves" class="stat-val">—</span>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="secondary-btn" data-close-modal="winModal" type="button">View Board</button>
+        <button id="winNewPuzzleBtn" class="primary-btn" type="button">New Puzzle</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Methodology Modal -->
+  <div id="infoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="infoTitle">How Truly Hard Puzzles Are Generated</h2>
+        <button class="modal-close" data-close-modal="infoModal" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="info-body">
+        <p><strong>Clue count alone doesn't make a Sudoku hard.</strong> A 22-clue puzzle can fall to simple singles, while a 25-clue puzzle can stump experts.</p>
+        <p>This app pairs a fast bitmask exact solver with a <strong>human-technique deductive solver</strong> across 5 tiers:</p>
+        <ul>
+          <li><strong>Tier 1 (Easy):</strong> Naked &amp; Hidden Singles.</li>
+          <li><strong>Tier 2 (Medium):</strong> Locked Candidates, Naked/Hidden Pairs &amp; Triples.</li>
+          <li><strong>Tier 3 (Hard):</strong> Quads, X-Wing, XY-Wing, XYZ-Wing, Swordfish.</li>
+          <li><strong>Tier 4–5 (Diabolical):</strong> Simple Coloring, W-Wing, XY-Chain, and deep Forcing Chains / Bifurcation.</li>
+        </ul>
+        <p>For <strong>Diabolical</strong> puzzles, the generator uses <em>Ruin-and-Recreate hill-climbing</em>: starting from a minimal unique puzzle, it repeatedly restores 3–5 clues and re-digs in new orders to maximize the number of cells left unsolved after Tier 1–3 logic stalls and search branching depth.</p>
+      </div>
+      <div class="modal-actions">
+        <button class="primary-btn" data-close-modal="infoModal" type="button">Got It</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
