@@ -114,9 +114,9 @@
         <button class="diff-option" data-difficulty="diabolical" type="button">
           <div class="diff-option-top">
             <span class="diff-name">Diabolical</span>
-            <span class="diff-tag tier-4">Tier 4–5</span>
+            <span class="diff-tag tier-4">Tier 5</span>
           </div>
-          <span class="diff-desc">Defeats all Tier 1–3 logic; demands chains, coloring, or deep forcing.</span>
+          <span class="diff-desc">Stalls even after coloring, W-Wings, and XY-Chains.</span>
         </button>
       </div>
     </div>
@@ -177,7 +177,7 @@
           <li><strong>Tier 3 (Hard):</strong> Quads, X-Wing, XY-Wing, XYZ-Wing, Swordfish.</li>
           <li><strong>Tier 4–5 (Diabolical):</strong> Simple Coloring, W-Wing, XY-Chain, and deep Forcing Chains / Bifurcation.</li>
         </ul>
-        <p>For <strong>Diabolical</strong> puzzles, the generator uses <em>Ruin-and-Recreate hill-climbing</em>: starting from a minimal unique puzzle, it repeatedly restores 3–5 clues and re-digs in new orders to maximize the number of cells left unsolved after Tier 1–3 logic stalls and search branching depth.</p>
+        <p>For <strong>Diabolical</strong> puzzles, the generator uses <em>Ruin-and-Recreate hill-climbing</em>: starting from a minimal unique puzzle, it repeatedly restores 3–5 clues and re-digs in new orders to find harder layouts. Each puzzle must leave at least 30 cells unresolved after all implemented logic techniques and require at least eight branch points in a separate exact solver that verifies uniqueness.</p>
       </div>
       <div class="modal-actions">
         <button class="primary-btn" data-close-modal="infoModal" type="button">Got It</button>

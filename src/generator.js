@@ -14,6 +14,7 @@
  */
 
 import { shuffleInPlace } from './constants.js';
+import { puzzles } from './puzzles.js';
 import { gradePuzzle, solveWithHumanLogic } from './logicSolver.js';
 import { analyzeExact, generateSolvedGrid, hasUniqueSolution } from './solver.js';
 
@@ -111,25 +112,43 @@ function generateEasy(rng) {
 }
 
 function generateMedium(rng) {
-  let bestFallback = null;
-  for (let attempt = 0; attempt < 40; attempt++) {
+  for (let attempt = 0; attempt < 50; attempt++) {
     const solved = generateSolvedGrid(rng);
-    const targetClues = 28 + Math.floor(rng() * 6); // 28..33 clues
+    // Dig down to ~32 clues first, then remove clues gradually to catch the Tier 2 window
     const puzzle = digSymmetricMinimal(solved, {
       rng,
-      minClues: targetClues,
-      completeToMinimal: attempt >= 15,
+      minClues: 31,
+      completeToMinimal: false,
     });
-    const grade = gradePuzzle(puzzle);
-    if (!grade.valid) continue;
-    if (grade.difficulty === 'medium') {
+    let grade = gradePuzzle(puzzle);
+    if (grade.valid && grade.difficulty === 'medium') {
       return { puzzle, grade };
     }
-    if (!bestFallback && grade.effectiveTier >= 2) {
-      bestFallback = { puzzle, grade };
+    if (grade.valid && grade.difficulty === 'easy') {
+      const rem = [];
+      for (let i = 0; i < 81; i++) {
+        if (puzzle[i] !== 0) rem.push(i);
+      }
+      shuffleInPlace(rem, rng);
+      for (let k = 0; k < rem.length; k++) {
+        const idx = rem[k];
+        const saved = puzzle[idx];
+        puzzle[idx] = 0;
+        if (!hasUniqueSolution(puzzle)) {
+          puzzle[idx] = saved;
+          continue;
+        }
+        grade = gradePuzzle(puzzle);
+        if (grade.valid && grade.difficulty === 'medium') {
+          return { puzzle, grade };
+        }
+        if (!grade.valid || grade.effectiveTier > 2) {
+          puzzle[idx] = saved;
+        }
+      }
     }
   }
-  return bestFallback || generateEasy(rng);
+  return generateEasy(rng);
 }
 
 function generateHard(rng) {
@@ -195,17 +214,8 @@ function fastHardnessScore(puzzle) {
 }
 
 function isTrulyDiabolical(grade) {
-  if (!grade.valid) return false;
-  if (grade.effectiveTier < 4) return false;
-  if (grade.effectiveTier === 5) {
-    return (
-      grade.exactGuesses >= 4 &&
-      grade.exactNodes >= 8 &&
-      grade.remainingAfterTier4 >= 30 &&
-      grade.score >= 200
-    );
-  }
-  return grade.remainingAfterTier3 >= 25 && grade.score >= 180;
+  return grade.valid && grade.effectiveTier === 5 &&
+    grade.remainingAfterTier4 >= 30 && grade.exactGuesses >= 8;
 }
 
 function generateDiabolical(rng, timeBudgetMs = 3000) {
@@ -284,16 +294,18 @@ function generateDiabolical(rng, timeBudgetMs = 3000) {
  *   'easy' | 'medium' | 'hard' | 'diabolical'
  */
 export function generatePuzzle(difficulty = 'medium', { rng = Math.random, timeBudgetMs = 3000 } = {}) {
-  switch (difficulty) {
-    case 'easy':
-      return generateEasy(rng);
-    case 'medium':
-      return generateMedium(rng);
-    case 'hard':
-      return generateHard(rng);
-    case 'diabolical':
-      return generateDiabolical(rng, timeBudgetMs);
-    default:
-      throw new Error(`Unknown difficulty: ${difficulty}`);
-  }
+  const generators = {
+    easy: generateEasy,
+    medium: generateMedium,
+    hard: generateHard,
+    diabolical: generateDiabolical,
+  };
+  if (!Object.hasOwn(generators, difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
+  const result = generators[difficulty](rng, timeBudgetMs);
+  if (result?.grade.difficulty === difficulty &&
+      (difficulty !== 'diabolical' || isTrulyDiabolical(result.grade))) return result;
+
+  const bank = puzzles[difficulty];
+  const puzzle = Uint8Array.from(bank[Math.floor(rng() * bank.length)]);
+  return { puzzle, grade: gradePuzzle(puzzle) };
 }
