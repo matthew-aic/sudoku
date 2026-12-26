@@ -11,7 +11,7 @@
  * - Serialization for localStorage persistence
  */
 
-import { MASK_TO_DIGITS, UNITS, digitBit } from './constants.js';
+import { COL_OF, MASK_TO_DIGITS, POPCOUNT, ROW_OF, UNITS, digitBit } from './constants.js';
 
 export function createGameState({ puzzle, difficulty = 'medium', meta = null }) {
   const givens = new Uint8Array(81);
@@ -34,12 +34,14 @@ export function createGameState({ puzzle, difficulty = 'medium', meta = null }) 
   };
 }
 
-function pushUndo(state) {
-  state.undoStack.push({
+function pushUndo(state, extra = null) {
+  const entry = {
     values: new Uint8Array(state.values),
     candidates: new Uint16Array(state.candidates),
     selected: state.selected,
-  });
+  };
+  if (extra) Object.assign(entry, extra);
+  state.undoStack.push(entry);
 }
 
 export function selectCell(state, idx) {
@@ -206,8 +208,316 @@ export function getCellCandidates(state, idx) {
   return MASK_TO_DIGITS[state.candidates[idx]];
 }
 
-export function serializeGameState(state, elapsedSeconds = 0) {
-  return JSON.stringify({
+export function cloneGameState(state, { clearUndo = false } = {}) {
+  return {
+    difficulty: state.difficulty,
+    meta: state.meta,
+    givens: new Uint8Array(state.givens),
+    values: new Uint8Array(state.values),
+    candidates: new Uint16Array(state.candidates),
+    mode: state.mode,
+    selected: state.selected,
+    undoStack: clearUndo
+      ? []
+      : state.undoStack.map((u) => ({
+          values: new Uint8Array(u.values),
+          candidates: new Uint16Array(u.candidates),
+          selected: u.selected,
+        })),
+    moveCount: state.moveCount,
+    solved: state.solved,
+  };
+}
+
+export function createGameSession({ puzzle, difficulty = 'medium', meta = null }) {
+  return {
+    rootState: createGameState({ puzzle, difficulty, meta }),
+    splitStack: [],
+    splitCount: 0,
+  };
+}
+
+export function getActiveState(session) {
+  if (!session) return null;
+  if (session.splitStack.length === 0) return session.rootState;
+  const top = session.splitStack[session.splitStack.length - 1];
+  return top.branches[top.activeBranchIndex].state;
+}
+
+export function getCurrentSplit(session) {
+  if (!session || session.splitStack.length === 0) return null;
+  return session.splitStack[session.splitStack.length - 1];
+}
+
+/**
+ * Split is enabled whenever a cell is selected that has 2 or more values penciled in.
+ */
+export function canSplit(session) {
+  const active = getActiveState(session);
+  if (!active) return false;
+  const idx = active.selected;
+  if (idx === null || idx < 0 || idx >= 81) return false;
+  if (active.givens[idx] !== 0 || active.values[idx] !== 0) return false;
+  return POPCOUNT[active.candidates[idx]] >= 2;
+}
+
+/**
+ * Create hypothetical branch states for each penciled-in candidate of the selected cell.
+ */
+export function splitSelectedCell(session) {
+  if (!canSplit(session)) return false;
+  const parent = getActiveState(session);
+  const idx = parent.selected;
+  const digits = MASK_TO_DIGITS[parent.candidates[idx]];
+  const row = ROW_OF[idx] + 1;
+  const col = COL_OF[idx] + 1;
+
+  const branches = digits.map((digit) => {
+    const branchState = cloneGameState(parent, { clearUndo: true });
+    branchState.values[idx] = digit;
+    branchState.candidates[idx] = 0;
+    branchState.solved = getBoardStatus(branchState).isSolved;
+    return {
+      digit,
+      label: `r${row},c${col} = ${digit}`,
+      state: branchState,
+    };
+  });
+
+  session.splitStack.push({
+    cellIndex: idx,
+    parentState: parent,
+    activeBranchIndex: 0,
+    branches,
+    rejectedHistory: [],
+  });
+  session.splitCount = (session.splitCount || 0) + 1;
+  return true;
+}
+
+export function selectSplitBranch(session, branchIndex) {
+  const top = getCurrentSplit(session);
+  if (!top) return false;
+  if (branchIndex < 0 || branchIndex >= top.branches.length) return false;
+  top.activeBranchIndex = branchIndex;
+  return true;
+}
+
+export function canMerge(session) {
+  return Boolean(session && session.splitStack.length > 0);
+}
+
+export function canReject(session) {
+  return Boolean(session && session.splitStack.length > 0);
+}
+
+/**
+ * Merge `branchStates` into `targetState` according to the split-merge rules:
+ * 1. Empty with no penciled-in values in ANY split -> empty with no penciled-in values.
+ * 2. Same filled value in ALL splits -> that same value.
+ * 3. Different filled values or penciled-in values across splits -> empty with union of values/candidates.
+ */
+export function mergeGameStates(branchStates, targetState, undoExtra = null) {
+  pushUndo(targetState, undoExtra);
+
+  for (let i = 0; i < 81; i++) {
+    let anyBlank = false;
+    let allFilled = true;
+    let firstVal = branchStates[0].values[i];
+    let allSameVal = firstVal !== 0;
+    let unionCands = 0;
+
+    for (let k = 0; k < branchStates.length; k++) {
+      const v = branchStates[k].values[i];
+      const c = branchStates[k].candidates[i];
+      if (v === 0 && c === 0) {
+        anyBlank = true;
+        allFilled = false;
+        allSameVal = false;
+        break;
+      }
+      if (v !== 0) {
+        unionCands |= digitBit(v);
+        if (v !== firstVal) allSameVal = false;
+      } else {
+        allFilled = false;
+        allSameVal = false;
+        unionCands |= c;
+      }
+    }
+
+    if (anyBlank) {
+      targetState.values[i] = 0;
+      targetState.candidates[i] = 0;
+    } else if (allFilled && allSameVal) {
+      targetState.values[i] = firstVal;
+      targetState.candidates[i] = 0;
+    } else {
+      targetState.values[i] = 0;
+      targetState.candidates[i] = unionCands;
+    }
+  }
+
+  targetState.moveCount++;
+  targetState.solved = getBoardStatus(targetState).isSolved;
+  return targetState;
+}
+
+export function mergeCurrentSplit(session) {
+  if (!canMerge(session)) return false;
+  const top = session.splitStack.pop();
+  mergeGameStates(
+    top.branches.map((b) => b.state),
+    top.parentState
+  );
+  return true;
+}
+
+function cloneSplitFrame(frame) {
+  return {
+    cellIndex: frame.cellIndex,
+    parentState: frame.parentState,
+    activeBranchIndex: frame.activeBranchIndex,
+    branches: frame.branches.map((b) => ({
+      digit: b.digit,
+      label: b.label,
+      state: cloneGameState(b.state),
+    })),
+    rejectedHistory: (frame.rejectedHistory || []).map((r) => ({
+      index: r.index,
+      prevActiveIndex: r.prevActiveIndex,
+      branch: {
+        digit: r.branch.digit,
+        label: r.branch.label,
+        state: cloneGameState(r.branch.state),
+      },
+    })),
+  };
+}
+
+/**
+ * Reject (prune) the currently active split branch because it reached a contradiction.
+ * If only one branch remains after pruning, it automatically merges into the parent board.
+ */
+export function rejectActiveBranch(session) {
+  if (!canReject(session)) return { changed: false, autoMerged: false };
+  const top = getCurrentSplit(session);
+  const rejectedIdx = top.activeBranchIndex;
+
+  if (top.branches.length <= 2) {
+    const restoreFrame = cloneSplitFrame(top);
+    top.branches.splice(rejectedIdx, 1);
+    const remaining = top.branches[0];
+    session.splitStack.pop();
+    if (remaining) {
+      mergeGameStates([remaining.state], top.parentState, { restoreFrame });
+    }
+    return { changed: true, autoMerged: true };
+  }
+
+  const [removed] = top.branches.splice(rejectedIdx, 1);
+  top.rejectedHistory = top.rejectedHistory || [];
+  top.rejectedHistory.push({
+    index: rejectedIdx,
+    prevActiveIndex: rejectedIdx,
+    branch: removed,
+  });
+  top.activeBranchIndex = Math.min(rejectedIdx, top.branches.length - 1);
+  return { changed: true, autoMerged: false };
+}
+
+export function getSessionUndoCount(session) {
+  const active = getActiveState(session);
+  if (!active) return 0;
+  const top = getCurrentSplit(session);
+  return active.undoStack.length + (top?.rejectedHistory?.length || 0);
+}
+
+export function undoSession(session) {
+  const active = getActiveState(session);
+  if (!active) return false;
+  if (active.undoStack.length > 0) {
+    const prev = active.undoStack.pop();
+    active.values = prev.values;
+    active.candidates = prev.candidates;
+    active.selected = prev.selected;
+    active.solved = getBoardStatus(active).isSolved;
+    if (prev.restoreFrame) {
+      const frame = cloneSplitFrame(prev.restoreFrame);
+      frame.parentState = active;
+      session.splitStack.push(frame);
+    }
+    return true;
+  }
+
+  const top = getCurrentSplit(session);
+  if (top && top.rejectedHistory && top.rejectedHistory.length > 0) {
+    const entry = top.rejectedHistory.pop();
+    top.branches.splice(entry.index, 0, entry.branch);
+    top.activeBranchIndex = entry.prevActiveIndex;
+    return true;
+  }
+  return false;
+}
+
+export function resetSession(session) {
+  if (!session) return;
+  session.splitStack = [];
+  session.splitCount = 0;
+  resetPuzzle(session.rootState);
+}
+
+function serializeFrameObj(frame) {
+  return {
+    cellIndex: frame.cellIndex,
+    activeBranchIndex: frame.activeBranchIndex,
+    branches: frame.branches.map((b) => ({
+      digit: b.digit,
+      label: b.label,
+      state: serializeStateObj(b.state),
+    })),
+    rejectedHistory: (frame.rejectedHistory || []).map((r) => ({
+      index: r.index,
+      prevActiveIndex: r.prevActiveIndex,
+      branch: {
+        digit: r.branch.digit,
+        label: r.branch.label,
+        state: serializeStateObj(r.branch.state),
+      },
+    })),
+  };
+}
+
+function deserializeFrameObj(rawFrame, parentState) {
+  const branches = (rawFrame.branches || []).map((b) => ({
+    digit: b.digit,
+    label: b.label,
+    state: deserializeStateObj(b.state),
+  }));
+  const activeBranchIndex = Math.min(
+    Math.max(0, rawFrame.activeBranchIndex || 0),
+    Math.max(0, branches.length - 1)
+  );
+  const rejectedHistory = (rawFrame.rejectedHistory || []).map((r) => ({
+    index: r.index,
+    prevActiveIndex: r.prevActiveIndex,
+    branch: {
+      digit: r.branch.digit,
+      label: r.branch.label,
+      state: deserializeStateObj(r.branch.state),
+    },
+  }));
+  return {
+    cellIndex: rawFrame.cellIndex,
+    parentState,
+    activeBranchIndex,
+    branches,
+    rejectedHistory,
+  };
+}
+
+function serializeStateObj(state) {
+  return {
     difficulty: state.difficulty,
     meta: state.meta,
     givens: Array.from(state.givens),
@@ -217,17 +527,21 @@ export function serializeGameState(state, elapsedSeconds = 0) {
     selected: state.selected,
     moveCount: state.moveCount,
     solved: state.solved,
-    elapsedSeconds,
-    undoStack: state.undoStack.map((u) => ({
-      values: Array.from(u.values),
-      candidates: Array.from(u.candidates),
-      selected: u.selected,
-    })),
-  });
+    undoStack: state.undoStack.map((u) => {
+      const entry = {
+        values: Array.from(u.values),
+        candidates: Array.from(u.candidates),
+        selected: u.selected,
+      };
+      if (u.restoreFrame) {
+        entry.restoreFrame = serializeFrameObj(u.restoreFrame);
+      }
+      return entry;
+    }),
+  };
 }
 
-export function deserializeGameState(json) {
-  const raw = JSON.parse(json);
+function deserializeStateObj(raw) {
   const state = createGameState({
     puzzle: raw.givens,
     difficulty: raw.difficulty,
@@ -239,10 +553,65 @@ export function deserializeGameState(json) {
   state.selected = typeof raw.selected === 'number' ? raw.selected : null;
   state.moveCount = raw.moveCount || 0;
   state.solved = Boolean(raw.solved);
-  state.undoStack = (raw.undoStack || []).map((u) => ({
-    values: Uint8Array.from(u.values),
-    candidates: Uint16Array.from(u.candidates),
-    selected: u.selected,
-  }));
-  return { state, elapsedSeconds: raw.elapsedSeconds || 0 };
+  state.undoStack = (raw.undoStack || []).map((u) => {
+    const entry = {
+      values: Uint8Array.from(u.values),
+      candidates: Uint16Array.from(u.candidates),
+      selected: u.selected,
+    };
+    if (u.restoreFrame) {
+      entry.restoreFrame = deserializeFrameObj(u.restoreFrame, state);
+    }
+    return entry;
+  });
+  return state;
+}
+
+export function serializeGameState(state, elapsedSeconds = 0) {
+  return JSON.stringify({
+    ...serializeStateObj(state),
+    elapsedSeconds,
+  });
+}
+
+export function deserializeGameState(json) {
+  const raw = JSON.parse(json);
+  return { state: deserializeStateObj(raw), elapsedSeconds: raw.elapsedSeconds || 0 };
+}
+
+export function serializeGameSession(session, elapsedSeconds = 0) {
+  return JSON.stringify({
+    version: 2,
+    elapsedSeconds,
+    splitCount: session.splitCount || 0,
+    rootState: serializeStateObj(session.rootState),
+    splitStack: session.splitStack.map(serializeFrameObj),
+  });
+}
+
+export function deserializeGameSession(json) {
+  const raw = JSON.parse(json);
+  if (!raw || raw.version !== 2) {
+    // Backward compatibility with v1 single-state saves
+    const { state, elapsedSeconds } = deserializeGameState(json);
+    return {
+      session: { rootState: state, splitStack: [], splitCount: 0 },
+      elapsedSeconds,
+    };
+  }
+
+  const rootState = deserializeStateObj(raw.rootState);
+  const splitStack = [];
+  let currentParent = rootState;
+
+  for (const rawFrame of raw.splitStack || []) {
+    const frame = deserializeFrameObj(rawFrame, currentParent);
+    splitStack.push(frame);
+    currentParent = frame.branches[frame.activeBranchIndex]?.state || currentParent;
+  }
+
+  return {
+    session: { rootState, splitStack, splitCount: raw.splitCount || 0 },
+    elapsedSeconds: raw.elapsedSeconds || 0,
+  };
 }

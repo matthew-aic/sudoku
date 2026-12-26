@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f8f7f4" />
+  <rect x="68" y="68" width="376" height="376" rx="28" fill="#ffffff" stroke="#1e293b" stroke-width="14" />
+  <!-- Highlighted center cell -->
+  <rect x="193" y="193" width="126" height="126" fill="#dbeafe" />
+  <!-- Top-left accent cell -->
+  <rect x="75" y="75" width="118" height="118" rx="14" fill="#eef2ff" />
+  <!-- 3x3 grid lines -->
+  <line x1="193" y1="68" x2="193" y2="444" stroke="#1e293b" stroke-width="10" />
+  <line x1="319" y1="68" x2="319" y2="444" stroke="#1e293b" stroke-width="10" />
+  <line x1="68" y1="193" x2="444" y2="193" stroke="#1e293b" stroke-width="10" />
+  <line x1="68" y1="319" x2="444" y2="319" stroke="#1e293b" stroke-width="10" />
+  <!-- Digits -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-weight="800" font-size="84" text-anchor="middle" dominant-baseline="central">
+    <text x="134" y="136" fill="#1e40af">5</text>
+    <text x="381" y="136" fill="#111827">9</text>
+    <text x="256" y="258" fill="#1d4ed8">7</text>
+    <text x="134" y="382" fill="#111827">4</text>
+    <text x="381" y="382" fill="#111827">2</text>
+  </g>
+</svg>

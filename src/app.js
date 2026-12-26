@@ -1,18 +1,28 @@
 import { BOX_OF, COL_OF, ROW_OF } from './constants.js';
 import {
+  canMerge,
+  canReject,
+  canSplit,
   clearCell,
-  createGameState,
-  deserializeGameState,
+  createGameSession,
+  deserializeGameSession,
   enterDigit,
+  getActiveState,
   getBoardStatus,
   getCellCandidates,
+  getCurrentSplit,
   getHighlightedNumber,
-  resetPuzzle,
+  getSessionUndoCount,
+  mergeCurrentSplit,
+  rejectActiveBranch,
+  resetSession,
   selectCell,
-  serializeGameState,
+  selectSplitBranch,
+  serializeGameSession,
   setMode,
+  splitSelectedCell,
   toggleMode,
-  undo,
+  undoSession,
 } from './gameState.js';
 import { generatePuzzle } from './generator.js';
 
@@ -44,6 +54,11 @@ const normalModeBtn = document.getElementById('normalModeBtn');
 const candidateModeBtn = document.getElementById('candidateModeBtn');
 const undoBtn = document.getElementById('undoBtn');
 const resetBtn = document.getElementById('resetBtn');
+const splitBtn = document.getElementById('splitBtn');
+const mergeBtn = document.getElementById('mergeBtn');
+const rejectBtn = document.getElementById('rejectBtn');
+const splitMetaEl = document.getElementById('splitMeta');
+const splitBranchBarEl = document.getElementById('splitBranchBar');
 const newPuzzleBtn = document.getElementById('newPuzzleBtn');
 const infoBtn = document.getElementById('infoBtn');
 
@@ -55,10 +70,11 @@ const winSummaryEl = document.getElementById('winSummary');
 const winDiffEl = document.getElementById('winDiff');
 const winTimeEl = document.getElementById('winTime');
 const winMovesEl = document.getElementById('winMoves');
+const winSplitsEl = document.getElementById('winSplits');
 const winNewPuzzleBtn = document.getElementById('winNewPuzzleBtn');
 const infoModal = document.getElementById('infoModal');
 
-let state = null;
+let session = null;
 let elapsedSeconds = 0;
 let paused = false;
 let isGenerating = false;
@@ -202,9 +218,9 @@ function hideBanner() {
 }
 
 function saveToStorage() {
-  if (!state) return;
+  if (!session) return;
   try {
-    localStorage.setItem(STORAGE_KEY, serializeGameState(state, elapsedSeconds));
+    localStorage.setItem(STORAGE_KEY, serializeGameSession(session, elapsedSeconds));
   } catch {
     // Ignore quota errors
   }
@@ -214,7 +230,7 @@ function loadFromStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    return deserializeGameState(raw);
+    return deserializeGameSession(raw);
   } catch {
     return null;
   }
@@ -223,7 +239,8 @@ function loadFromStorage() {
 function startTimer() {
   stopTimer();
   timerHandle = setInterval(() => {
-    if (!paused && state && !state.solved && !isGenerating) {
+    const active = getActiveState(session);
+    if (!paused && active && !session.rootState.solved && !active.solved && !isGenerating) {
       elapsedSeconds++;
       timerDisplayEl.textContent = formatTime(elapsedSeconds);
       if (elapsedSeconds % 5 === 0) saveToStorage();
@@ -246,6 +263,7 @@ function setPaused(nextPaused) {
 }
 
 function openModal(modal) {
+  closeAllModals();
   modal.classList.remove('hidden');
 }
 
@@ -257,8 +275,49 @@ function closeAllModals() {
   [newGameModal, resetModal, winModal, infoModal].forEach(closeModal);
 }
 
+function renderSplitBar() {
+  const split = getCurrentSplit(session);
+  const hasSplit = Boolean(split);
+  document.body.classList.toggle('has-split', hasSplit);
+  splitBranchBarEl.classList.toggle('hidden', !hasSplit);
+
+  splitBtn.disabled = !canSplit(session);
+  mergeBtn.disabled = !canMerge(session);
+  rejectBtn.disabled = !canReject(session);
+
+  if (!hasSplit) {
+    splitBranchBarEl.innerHTML = '';
+    splitMetaEl.textContent = canSplit(session)
+      ? 'Ready to split selected cell'
+      : 'Select cell with 2+ candidates';
+    return;
+  }
+
+  const depthPrefix = session.splitStack.length > 1 ? `Depth ${session.splitStack.length} · ` : '';
+  const activeBranch = split.branches[split.activeBranchIndex];
+  splitMetaEl.textContent = `${depthPrefix}${activeBranch.label} (${split.activeBranchIndex + 1}/${split.branches.length})`;
+
+  splitBranchBarEl.innerHTML = '';
+  split.branches.forEach((branch, index) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const branchStatus = getBoardStatus(branch.state);
+    btn.className = 'split-branch-btn';
+    if (index === split.activeBranchIndex) btn.classList.add('active');
+    if (branchStatus.hasConflicts) btn.classList.add('has-conflict');
+    btn.textContent = branch.label;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(index === split.activeBranchIndex));
+    btn.addEventListener('click', () => onSelectSplitBranch(index));
+    splitBranchBarEl.appendChild(btn);
+  });
+}
+
 function render() {
+  const state = getActiveState(session);
   if (!state) return;
+
+  renderSplitBar();
 
   const status = getBoardStatus(state);
   const highlightNum = getHighlightedNumber(state);
@@ -288,9 +347,9 @@ function render() {
   candidateModeBtn.setAttribute('aria-pressed', String(isCandidate));
 
   // Undo & Reset buttons
-  undoBtn.disabled = state.undoStack.length === 0;
-  undoBtn.textContent =
-    state.undoStack.length > 0 ? `↶ Undo (${state.undoStack.length})` : '↶ Undo';
+  const undoCount = getSessionUndoCount(session);
+  undoBtn.disabled = undoCount === 0;
+  undoBtn.textContent = undoCount > 0 ? `↶ Undo (${undoCount})` : '↶ Undo';
 
   // Count digit occurrences for pad remaining indicator
   const digitCounts = new Uint8Array(10);
@@ -354,6 +413,7 @@ function render() {
 }
 
 function handleAfterBoardChange(res) {
+  const state = getActiveState(session);
   const status = getBoardStatus(state);
 
   if (status.isSolved) {
@@ -366,6 +426,7 @@ function handleAfterBoardChange(res) {
     winDiffEl.textContent = diffName;
     winTimeEl.textContent = formattedTime;
     winMovesEl.textContent = String(state.moveCount);
+    winSplitsEl.textContent = String(session.splitCount || 0);
     openModal(winModal);
   } else if (res?.justFilledLastCell && status.hasConflicts) {
     showBanner(
@@ -386,6 +447,7 @@ function handleAfterBoardChange(res) {
 }
 
 function onCellSelect(idx) {
+  const state = getActiveState(session);
   if (!state || paused || isGenerating) return;
   selectCell(state, idx);
   saveToStorage();
@@ -393,6 +455,7 @@ function onCellSelect(idx) {
 }
 
 function onDigitInput(digit) {
+  const state = getActiveState(session);
   if (!state || paused || isGenerating || state.solved) return;
   const wasSolved = state.solved;
   const res = enterDigit(state, digit);
@@ -403,6 +466,7 @@ function onDigitInput(digit) {
 }
 
 function onErase() {
+  const state = getActiveState(session);
   if (!state || paused || isGenerating || state.solved) return;
   if (clearCell(state)) {
     handleAfterBoardChange({ justFilledLastCell: false });
@@ -410,18 +474,54 @@ function onErase() {
 }
 
 function onUndo() {
-  if (!state || paused || isGenerating) return;
-  if (undo(state)) {
-    if (!state.solved && statusBannerEl.classList.contains('success')) {
+  if (!session || paused || isGenerating) return;
+  if (undoSession(session)) {
+    const active = getActiveState(session);
+    if (!active.solved && statusBannerEl.classList.contains('success')) {
       hideBanner();
     }
     handleAfterBoardChange({ justFilledLastCell: false });
   }
 }
 
+function onSplit() {
+  if (!session || paused || isGenerating) return;
+  if (splitSelectedCell(session)) {
+    hideBanner();
+    saveToStorage();
+    render();
+  }
+}
+
+function onSelectSplitBranch(index) {
+  if (!session || paused || isGenerating) return;
+  if (selectSplitBranch(session, index)) {
+    hideBanner();
+    saveToStorage();
+    render();
+  }
+}
+
+function onMerge() {
+  if (!session || paused || isGenerating) return;
+  if (mergeCurrentSplit(session)) {
+    hideBanner();
+    handleAfterBoardChange({ justFilledLastCell: false });
+  }
+}
+
+function onReject() {
+  if (!session || paused || isGenerating) return;
+  const res = rejectActiveBranch(session);
+  if (res.changed) {
+    hideBanner();
+    handleAfterBoardChange({ justFilledLastCell: false });
+  }
+}
+
 function onConfirmReset() {
-  if (!state) return;
-  resetPuzzle(state);
+  if (!session) return;
+  resetSession(session);
   hideBanner();
   closeModal(resetModal);
   saveToStorage();
@@ -447,7 +547,7 @@ async function startNewGame(difficulty) {
       generated = await requestGeneratedPuzzle(difficulty);
     }
 
-    state = createGameState({
+    session = createGameSession({
       puzzle: generated.puzzle,
       difficulty,
       meta: generated.meta,
@@ -465,6 +565,7 @@ async function startNewGame(difficulty) {
 
 function setupEventListeners() {
   normalModeBtn.addEventListener('click', () => {
+    const state = getActiveState(session);
     if (!state) return;
     setMode(state, 'normal');
     saveToStorage();
@@ -472,6 +573,7 @@ function setupEventListeners() {
   });
 
   candidateModeBtn.addEventListener('click', () => {
+    const state = getActiveState(session);
     if (!state) return;
     setMode(state, 'candidate');
     saveToStorage();
@@ -479,9 +581,12 @@ function setupEventListeners() {
   });
 
   undoBtn.addEventListener('click', onUndo);
+  splitBtn.addEventListener('click', onSplit);
+  mergeBtn.addEventListener('click', onMerge);
+  rejectBtn.addEventListener('click', onReject);
 
   resetBtn.addEventListener('click', () => {
-    if (!state || isGenerating) return;
+    if (!session || isGenerating) return;
     openModal(resetModal);
   });
 
@@ -493,6 +598,7 @@ function setupEventListeners() {
   infoBtn.addEventListener('click', () => openModal(infoModal));
 
   pauseBtn.addEventListener('click', () => {
+    const state = getActiveState(session);
     if (!state || state.solved || isGenerating) return;
     setPaused(!paused);
   });
@@ -522,6 +628,7 @@ function setupEventListeners() {
 
   // Keyboard support for desktop players
   document.addEventListener('keydown', (e) => {
+    const state = getActiveState(session);
     if (!state || paused || isGenerating) return;
     const anyModalOpen = [newGameModal, resetModal, winModal, infoModal].some(
       (m) => !m.classList.contains('hidden')
@@ -560,20 +667,30 @@ function setupEventListeners() {
   });
 }
 
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    return;
+  }
+  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+}
+
 async function init() {
+  registerServiceWorker();
   initWorker();
   buildBoardDom();
   buildNumberPadDom();
   setupEventListeners();
 
   const saved = loadFromStorage();
-  if (saved && saved.state) {
-    state = saved.state;
+  if (saved && saved.session) {
+    session = saved.session;
     elapsedSeconds = saved.elapsedSeconds;
+    const active = getActiveState(session);
     render();
     startTimer();
-    prewarmCache(state.difficulty);
-    if (state.solved) {
+    prewarmCache(active.difficulty);
+    if (active.solved) {
       showBanner(`Puzzle solved in ${formatTime(elapsedSeconds)}!`, 'success');
     }
   } else {
